@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#800020" />
+  <title>Rekap Pembayaran Transfer Baju STT — Acara Ogoh-ogoh</title>
+  <meta name="description" content="Aplikasi web rekap pembayaran transfer baju STT acara Ogoh-ogoh dengan penyimpanan IndexedDB, bukti transfer, filter kloter, backup JSON, dan ekspor rekap WhatsApp." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://unpkg.com/lucide@latest" defer></script>
+</head>
+<body>
+  <!-- Header -->
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <i data-lucide="shirt"></i>
+        </div>
+        <div class="brand-text">
+          <h1>Rekap Baju Ogoh Ogoh</h1>
+          <p>Pembayaran Transfer</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-header-ghost" id="btn-export" title="Backup data & gambar ke file JSON">
+          <i data-lucide="download"></i>
+          <span>Backup</span>
+        </button>
+        <button type="button" class="btn btn-header-ghost" id="btn-import" title="Pulihkan data dari file JSON">
+          <i data-lucide="upload"></i>
+          <span>Restore</span>
+        </button>
+        <input type="file" id="import-file-input" accept="application/json,.json" hidden />
+        <button type="button" class="btn btn-header-light" id="btn-copy-wa" title="Salin rekap sesuai filter aktif untuk grup WhatsApp">
+          <i data-lucide="message-circle"></i>
+          <span>Salin Rekap WA</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Dashboard Summary Cards -->
+    <section class="summary-section" aria-label="Ringkasan Pembayaran">
+      <article class="stat-card stat-card-primary">
+        <div class="stat-icon-wrap">
+          <i data-lucide="wallet"></i>
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">Total Uang Masuk</span>
+          <strong class="stat-value" id="stat-total-uang">Rp 0</strong>
+          <span class="stat-meta" id="stat-filter-hint">Menampilkan semua data</span>
+        </div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-icon-wrap">
+          <i data-lucide="users"></i>
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">Total Transaksi</span>
+          <strong class="stat-value" id="stat-total-transaksi">0 Pemesan</strong>
+          <span class="stat-meta" id="stat-kloter-breakdown">Kloter 1: 0 &middot; Kloter 2: 0</span>
+        </div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-icon-wrap">
+          <i data-lucide="pie-chart"></i>
+        </div>
+        <div class="stat-body">
+          <span class="stat-label">Status Lunas vs DP</span>
+          <div class="stat-split-row">
+            <span class="stat-chip chip-lunas">
+              <i data-lucide="check-circle-2"></i>
+              <strong id="stat-count-lunas">0</strong> Lunas
+            </span>
+            <span class="stat-chip chip-dp">
+              <i data-lucide="clock"></i>
+              <strong id="stat-count-dp">0</strong> DP
+            </span>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill" id="stat-progress-lunas" style="width: 0%;"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Form Tambah Transaksi -->
+    <section class="card form-card" id="form-section" aria-labelledby="form-heading">
+      <div class="card-header form-card-header">
+        <div class="card-title-group">
+          <div class="section-icon">
+            <i data-lucide="plus-circle"></i>
+          </div>
+          <div>
+            <h2 id="form-heading">Catat Transfer Baru</h2>
+            <p class="card-subtitle">Lengkapi data pembayaran dan unggah bukti transfer (tersimpan lokal di IndexedDB).</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-subtle btn-sm" id="btn-toggle-form" aria-expanded="true" aria-controls="form-body">
+          <i data-lucide="chevron-up"></i>
+          <span>Sembunyikan</span>
+        </button>
+      </div>
+
+      <div class="form-body" id="form-body">
+        <form id="form-transaksi" novalidate>
+          <div class="form-grid">
+            <div class="form-col">
+              <!-- Nama Pemesan -->
+              <div class="field">
+                <label for="input-nama">
+                  Nama Pemesan <span class="req">*</span>
+                </label>
+                <div class="input-icon-group">
+                  <i data-lucide="user"></i>
+                  <input
+                    type="text"
+                    id="input-nama"
+                    name="namaPemesan"
+                    placeholder="Contoh: I Made Arya Pratama"
+                    autocomplete="off"
+                    required
+                  />
+                </div>
+                <span class="field-error" id="err-nama" role="alert"></span>
+              </div>
+
+              <!-- Kloter & Status -->
+              <div class="field-row">
+                <div class="field">
+                  <label for="input-kloter">
+                    Kloter <span class="req">*</span>
+                    <span class="auto-tag" id="kloter-auto-badge" title="Terisi otomatis berdasarkan tanggal hari ini">Otomatis</span>
+                  </label>
+                  <select id="input-kloter" name="kloter" required>
+                    <option value="kloter-1">Kloter 1 (s.d. 15 Jan)</option>
+                    <!-- <option value="kloter-2">Kloter 2 (Setelah 15 Jan)</option> -->
+                  </select>
+                  <span class="field-error" id="err-kloter" role="alert"></span>
+                </div>
+
+                <div class="field">
+                  <label for="input-status">
+                    Status Pembayaran <span class="req">*</span>
+                  </label>
+                  <select id="input-status" name="status" required>
+                    <option value="Lunas">Lunas</option>
+                    <option value="DP">DP</option>
+                  </select>
+                  <span class="field-error" id="err-status" role="alert"></span>
+                </div>
+              </div>
+
+              <!-- Nominal Transfer -->
+              <div class="field">
+                <label for="input-nominal">
+                  Nominal Transfer <span class="req">*</span>
+                </label>
+                <div class="currency-input-wrap">
+                  <span class="currency-prefix">Rp</span>
+                  <input
+                    type="text"
+                    id="input-nominal"
+                    name="nominal"
+                    inputmode="numeric"
+                    placeholder="0"
+                    autocomplete="off"
+                    required
+                  />
+                </div>
+                <span class="field-error" id="err-nominal" role="alert"></span>
+              </div>
+
+              <!-- Catatan -->
+              <div class="field">
+                <label for="input-catatan">
+                  Catatan <span class="opt-tag">Opsional</span>
+                </label>
+                <div class="input-icon-group">
+                  <i data-lucide="sticky-note"></i>
+                  <input
+                    type="text"
+                    id="input-catatan"
+                    name="catatan"
+                    placeholder="Misal: titip bayar atau nama rekening pengirim"
+                    autocomplete="off"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- Upload Bukti Transfer -->
+            <div class="form-col">
+              <div class="field field-upload">
+                <label for="input-bukti">
+                  Upload Bukti Transfer <span class="req">*</span>
+                </label>
+                <div class="upload-dropzone" id="upload-dropzone" tabindex="0" role="button" aria-label="Pilih atau seret gambar bukti transfer">
+                  <input type="file" id="input-bukti" name="bukti" accept="image/*" required hidden />
+                  <div class="upload-placeholder" id="upload-placeholder">
+                    <div class="upload-icon-circle">
+                      <i data-lucide="image-plus"></i>
+                    </div>
+                    <p class="upload-title">Klik untuk pilih gambar bukti transfer</p>
+                    <p class="upload-hint">atau seret &amp; lepas file ke sini (JPG, PNG, WEBP)</p>
+                  </div>
+                  <div class="upload-preview hidden" id="upload-preview">
+                    <img id="preview-img" alt="Preview bukti transfer" />
+                    <div class="upload-preview-info">
+                      <div class="upload-preview-meta">
+                        <strong id="preview-filename">bukti.jpg</strong>
+                        <span id="preview-filesize">0 KB</span>
+                      </div>
+                      <div class="upload-preview-actions">
+                        <button type="button" class="btn btn-subtle btn-xs" id="btn-change-bukti">
+                          <i data-lucide="refresh-cw"></i>
+                          Ganti
+                        </button>
+                        <button type="button" class="btn btn-danger-ghost btn-xs" id="btn-remove-bukti">
+                          <i data-lucide="x"></i>
+                          Hapus
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <span class="field-error" id="err-bukti" role="alert"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-outline" id="btn-reset-form">
+              <i data-lucide="rotate-ccw"></i>
+              <span>Reset Form</span>
+            </button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-form">
+              <i data-lucide="save"></i>
+              <span>Simpan Pembayaran</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Daftar Transaksi, Filter & Pencarian -->
+    <section class="card table-card" aria-labelledby="table-heading">
+      <div class="card-header table-card-header">
+        <div class="card-title-group">
+          <div class="section-icon">
+            <i data-lucide="clipboard-list"></i>
+          </div>
+          <div>
+            <h2 id="table-heading">Daftar Pembayaran</h2>
+            <p class="card-subtitle" id="table-result-count">0 transaksi ditemukan</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-subtle btn-sm hidden" id="btn-reset-filters">
+          <i data-lucide="filter-x"></i>
+          <span>Reset Filter</span>
+        </button>
+      </div>
+
+      <!-- Toolbar Filter & Search -->
+      <div class="toolbar">
+        <div class="kloter-pills" role="tablist" aria-label="Filter Kloter">
+          <button type="button" class="kloter-pill active" data-kloter="all" role="tab" aria-selected="true">
+            Semua Kloter
+          </button>
+          <button type="button" class="kloter-pill" data-kloter="kloter-1" role="tab" aria-selected="false">
+            Kloter 1 (s.d. 15 Jan)
+          </button>
+          <button type="button" class="kloter-pill" data-kloter="kloter-2" role="tab" aria-selected="false">
+            Kloter 2
+          </button>
+        </div>
+
+        <div class="toolbar-controls">
+          <div class="select-icon-group">
+            <i data-lucide="filter"></i>
+            <select id="filter-status" aria-label="Filter berdasarkan status pembayaran">
+              <option value="all">Semua Status</option>
+              <option value="Lunas">Lunas</option>
+              <option value="DP">DP</option>
+            </select>
+          </div>
+
+          <div class="search-wrap">
+            <i data-lucide="search"></i>
+            <input
+              type="search"
+              id="search-nama"
+              placeholder="Cari nama pemesan..."
+              autocomplete="off"
+              aria-label="Cari nama pemesan"
+            />
+            <button type="button" class="search-clear hidden" id="btn-clear-search" aria-label="Hapus pencarian">
+              <i data-lucide="x"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabel Responsif -->
+      <div class="table-wrapper" id="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-no">No</th>
+              <th>Nama Pemesan</th>
+              <th>Kloter</th>
+              <th>Status</th>
+              <th class="col-nominal">Nominal</th>
+              <th>Tanggal Input</th>
+              <th class="col-aksi">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-transaksi"></tbody>
+        </table>
+      </div>
+
+      <!-- Empty State -->
+      <div class="empty-state hidden" id="empty-state">
+        <div class="empty-icon">
+          <i data-lucide="inbox"></i>
+        </div>
+        <h3 id="empty-state-title">Belum Ada Data Pembayaran</h3>
+        <p id="empty-state-desc">Tambahkan transaksi transfer pertama menggunakan form di atas untuk mulai merekap.</p>
+        <button type="button" class="btn btn-outline btn-sm hidden" id="empty-reset-btn">
+          <i data-lucide="filter-x"></i>
+          <span>Tampilkan Semua Data</span>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <p>Rekap Baju STT &middot; Acara Ogoh-ogoh &mdash; Data tersimpan aman di browser (IndexedDB).</p>
+      <p class="footer-note">Gunakan tombol <strong>Backup</strong> secara berkala untuk menyimpan cadangan file JSON.</p>
+    </div>
+  </footer>
+
+  <!-- Modal Lihat Bukti Transfer -->
+  <div class="modal-overlay hidden" id="modal-bukti" role="dialog" aria-modal="true" aria-labelledby="bukti-modal-title">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 id="bukti-modal-title">Bukti Transfer</h3>
+          <p class="modal-subtitle" id="bukti-modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn-icon-close" data-close-modal="modal-bukti" aria-label="Tutup modal">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="bukti-tabs hidden" id="bukti-tabs">
+          <button type="button" class="bukti-tab active" data-bukti-tab="utama">Bukti Awal</button>
+          <button type="button" class="bukti-tab" data-bukti-tab="pelunasan">Bukti Pelunasan</button>
+        </div>
+        <div class="bukti-image-stage">
+          <img id="bukti-modal-img" alt="Bukti transfer ukuran penuh" />
+        </div>
+        <div class="bukti-meta-grid" id="bukti-modal-meta"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" id="btn-download-bukti">
+          <i data-lucide="download"></i>
+          <span>Unduh Gambar</span>
+        </button>
+        <button type="button" class="btn btn-primary" data-close-modal="modal-bukti">
+          <i data-lucide="x"></i>
+          <span>Tutup</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Edit Status / Nominal -->
+  <div class="modal-overlay hidden" id="modal-edit" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-dialog modal-md">
+      <div class="modal-header">
+        <div>
+          <h3 id="edit-modal-title">Edit Pembayaran</h3>
+          <p class="modal-subtitle">Perbarui status pelunasan, nominal, atau unggah bukti baru.</p>
+        </div>
+        <button type="button" class="btn-icon-close" data-close-modal="modal-edit" aria-label="Tutup modal edit">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="form-edit" novalidate>
+        <div class="modal-body">
+          <input type="hidden" id="edit-id" />
+
+          <div class="field">
+            <label for="edit-nama">Nama Pemesan <span class="req">*</span></label>
+            <input type="text" id="edit-nama" required />
+            <span class="field-error" id="err-edit-nama" role="alert"></span>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="edit-kloter">Kloter <span class="req">*</span></label>
+              <select id="edit-kloter" required>
+                <option value="kloter-1">Kloter 1 (s.d. 15 Jan)</option>
+                <option value="kloter-2">Kloter 2 (Setelah 15 Jan)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="edit-status">Status Pembayaran <span class="req">*</span></label>
+              <select id="edit-status" required>
+                <option value="Lunas">Lunas</option>
+                <option value="DP">DP</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="edit-nominal">Nominal Transfer <span class="req">*</span></label>
+            <div class="currency-input-wrap">
+              <span class="currency-prefix">Rp</span>
+              <input type="text" id="edit-nominal" inputmode="numeric" placeholder="0" required />
+            </div>
+            <span class="field-error" id="err-edit-nominal" role="alert"></span>
+          </div>
+
+          <div class="field">
+            <label for="edit-catatan">Catatan <span class="opt-tag">Opsional</span></label>
+            <input type="text" id="edit-catatan" placeholder="Misal: pelunasan via transfer BCA" />
+          </div>
+
+          <div class="field">
+            <label>Perbarui Bukti Transfer <span class="opt-tag">Opsional</span></label>
+            <div class="segmented-mini" id="edit-bukti-mode" role="radiogroup" aria-label="Mode pembaruan bukti">
+              <button type="button" class="seg-btn active" data-mode="keep">Pertahankan</button>
+              <button type="button" class="seg-btn" data-mode="add-pelunasan">Tambah Pelunasan</button>
+              <button type="button" class="seg-btn" data-mode="replace">Ganti Bukti Utama</button>
+            </div>
+            <div class="edit-upload-area hidden" id="edit-upload-area">
+              <label class="btn btn-outline btn-sm edit-file-trigger" for="edit-input-bukti">
+                <i data-lucide="image-plus"></i>
+                <span id="edit-upload-label">Pilih gambar bukti pelunasan</span>
+              </label>
+              <input type="file" id="edit-input-bukti" accept="image/*" hidden />
+              <div class="edit-preview-wrap hidden" id="edit-preview-wrap">
+                <img id="edit-preview-img" alt="Preview bukti baru" />
+                <div>
+                  <strong id="edit-preview-name"></strong>
+                  <span id="edit-preview-size"></span>
+                </div>
+              </div>
+              <span class="field-error" id="err-edit-bukti" role="alert"></span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-edit">Batal</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-edit">
+            <i data-lucide="check"></i>
+            <span>Simpan Perubahan</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Konfirmasi (Hapus / Restore) -->
+  <div class="modal-overlay hidden" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h3 id="confirm-title">Konfirmasi</h3>
+        <button type="button" class="btn-icon-close" data-close-modal="modal-confirm" aria-label="Tutup dialog">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="confirm-icon-wrap" id="confirm-icon-wrap">
+          <i data-lucide="alert-triangle"></i>
+        </div>
+        <p class="confirm-message" id="confirm-message"></p>
+        <div class="confirm-extra hidden" id="confirm-extra"></div>
+      </div>
+      <div class="modal-footer confirm-footer">
+        <button type="button" class="btn btn-outline" id="btn-confirm-cancel">Batal</button>
+        <button type="button" class="btn btn-secondary-burgundy hidden" id="btn-confirm-alt"></button>
+        <button type="button" class="btn btn-danger" id="btn-confirm-ok">Ya, Lanjutkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
